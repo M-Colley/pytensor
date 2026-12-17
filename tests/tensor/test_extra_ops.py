@@ -262,6 +262,24 @@ class TestCumOp(utt.InferShapeTester):
             utt.verify_grad(self.op_class(axis=axis, mode="add"), [a], eps=4e-4)
             utt.verify_grad(self.op_class(axis=axis, mode="mul"), [a], eps=4e-4)
 
+    def test_grad_mul_with_zeros(self):
+        # Lanes with one zero, two zeros and a zero at index 0
+        a = np.random.random((3, 5, 2)).astype(config.floatX) + 0.5
+        a[0, 1, 0] = 0
+        a[1, 2, 1] = a[1, 4, 1] = 0
+        a[2, 0, 0] = 0
+        for axis in range(a.ndim):
+            utt.verify_grad(self.op_class(axis=axis, mode="mul"), [a], eps=4e-4)
+
+        x = vector("x")
+        f = function([x], pytensor.grad(cumprod(x).sum(), x))
+        np.testing.assert_allclose(f(np.array([3, 0, 5], dtype=x.dtype)), [1, 18, 0])
+        np.testing.assert_allclose(f(np.array([0, 3, 5], dtype=x.dtype)), [19, 0, 0])
+        np.testing.assert_allclose(
+            f(np.array([3, 0, 0, 5], dtype=x.dtype)), [1, 3, 0, 0]
+        )
+        np.testing.assert_allclose(f(np.array([0, 0, 0], dtype=x.dtype)), [1, 0, 0])
+
 
 class TestBinCount(utt.InferShapeTester):
     @pytest.mark.parametrize(

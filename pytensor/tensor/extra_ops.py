@@ -340,8 +340,24 @@ class CumOp(COp):
         if self.mode == "add":
             return [cumsum(gi[reverse_slicing], self.axis)[reverse_slicing]]
         elif self.mode == "mul":
+
+            def reverse_cumsum(v):
+                return cumsum(v[reverse_slicing], self.axis)[reverse_slicing]
+
+            # d cumprod(x)[j] / d x[i] is the product of the other factors up to j.
+            # Dividing by x[i] gives it at non-zero entries. At the first zero of
+            # a lane, the product of the other factors is non-zero for the
+            # outputs before the second zero. Later zeros receive a zero gradient,
+            # as in the gradient of ``Prod``.
+            is_zero = pt_eq(x, 0)
+            n_zeros = cumsum(is_zero, self.axis)
+            x_safe = switch(is_zero, 1, x)
             fx = cumprod(x, axis=self.axis)
-            return [cumsum((fx * gi)[reverse_slicing], self.axis)[reverse_slicing] / x]
+            usual = reverse_cumsum(fx * gi) / x_safe
+            at_first_zero = reverse_cumsum(
+                cumprod(x_safe, axis=self.axis) * gi * pt_eq(n_zeros, 1)
+            )
+            return [switch(is_zero, switch(pt_eq(n_zeros, 1), at_first_zero, 0), usual)]
         else:
             raise NotImplementedError(
                 f'{type(self).__name__}: unknown gradient for mode "{self.mode}"'
